@@ -26,7 +26,20 @@ from wikipedia import articles
 
 LAYERS = 12
 SPECIAL = 4  # <s> <pad> </s> <unk>
-CODE = {".py", ".rs", ".js", ".ts", ".c", ".h", ".go", ".java", ".toml", ".json", ".md", ".sh"}
+CODE = {
+    ".py",
+    ".rs",
+    ".js",
+    ".ts",
+    ".c",
+    ".h",
+    ".go",
+    ".java",
+    ".toml",
+    ".json",
+    ".md",
+    ".sh",
+}
 
 
 def kept_script(piece: str) -> bool:
@@ -39,7 +52,9 @@ def count_pieces(tokenizer: Tokenizer, sources: list[list[str]]) -> Counter:
     counts: Counter = Counter()
     for texts in sources:
         for i in range(0, len(texts), 1000):
-            for enc in tokenizer.encode_batch(texts[i : i + 1000], add_special_tokens=False):
+            for enc in tokenizer.encode_batch(
+                texts[i : i + 1000], add_special_tokens=False
+            ):
                 counts.update(enc.ids)
     return counts
 
@@ -60,10 +75,16 @@ def main() -> None:
         i
         for i, (piece, _) in enumerate(vocab)
         if i < SPECIAL
-        or (piece != "<mask>" and kept_script(piece) and (counts[i] >= 5 or len(piece) == 1))
+        or (
+            piece != "<mask>"
+            and kept_script(piece)
+            and (counts[i] >= 5 or len(piece) == 1)
+        )
     ]
     covered = sum(counts[i] for i in keep) / counts.total()
-    print(f"{len(keep):,} of {len(vocab):,} pieces kept, {covered:.2%} of corpus tokens")
+    print(
+        f"{len(keep):,} of {len(vocab):,} pieces kept, {covered:.2%} of corpus tokens"
+    )
 
     graph = onnx.load(package / "model_quantized.onnx").graph
     init = {t.name: numpy_helper.to_array(t) for t in graph.initializer}

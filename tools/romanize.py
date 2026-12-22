@@ -97,7 +97,9 @@ def _word(word: str, style: Style, rng: random.Random) -> list[str]:
     return out
 
 
-def romanize_aligned(text: str, style: Style, rng: random.Random) -> list[tuple[str, str]]:
+def romanize_aligned(
+    text: str, style: Style, rng: random.Random
+) -> list[tuple[str, str]]:
     """Return (cyrillic_char, latin_string) pairs for lower-case `text`."""
     pairs: list[tuple[str, str]] = []
     i = 0

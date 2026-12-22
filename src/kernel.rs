@@ -88,7 +88,7 @@ fn matmul_impl<const FMA: bool>(a: &[f32], w: &Packed, out: &mut [f32]) {
         let wide = |a: &[f32], panel: &[f32], acc: &mut Block<12>| unsafe { block_avx512(a, panel, acc) };
         return by_blocks::<FMA, 12>(a, w, out, wide);
     }
-    by_blocks::<FMA, 6>(a, w, out, |a, panel, acc| block::<FMA, 6>(a, panel, acc));
+    by_blocks::<FMA, 6>(a, w, out, block::<FMA, 6>);
 }
 
 /// Walk over the output in blocks of R rows by one panel. `full` computes one block.

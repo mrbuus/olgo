@@ -1,6 +1,6 @@
 """Reference outputs for tests/encoder.rs, from the original ONNX model and tokenizer.
 
-    python tools/make_fixtures.py PACKAGE_DIR model/e5-mn-en.bin tests/data/encoder.json
+python tools/make_fixtures.py PACKAGE_DIR model/e5-mn-en.bin tests/data/encoder.json
 """
 
 from __future__ import annotations
@@ -45,10 +45,16 @@ def main() -> None:
         ids = tokenizer.encode(text).ids
         original = np.array([[full[pieces[i][0]] for i in ids]])
         ones = np.ones_like(original)
-        feeds = {"input_ids": original, "attention_mask": ones, "token_type_ids": 0 * ones}
+        feeds = {
+            "input_ids": original,
+            "attention_mask": ones,
+            "token_type_ids": 0 * ones,
+        }
         vector = session.run(None, feeds)[0][0].mean(0)
         vector /= np.linalg.norm(vector)
-        rows.append({"text": text, "ids": ids, "vector": [round(float(v), 5) for v in vector]})
+        rows.append(
+            {"text": text, "ids": ids, "vector": [round(float(v), 5) for v in vector]}
+        )
     out.write_text(json.dumps(rows, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

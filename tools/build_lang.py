@@ -32,7 +32,10 @@ ENGLISH = re.compile(r"[a-z]+")
 def trigrams(word: str) -> list[int]:
     n = len(LETTERS)
     codes = [0, *(CODE.get(c, n - 1) for c in word), 0]
-    return [(a * n + b) * n + c for a, b, c in zip(codes, codes[1:], codes[2:], strict=False)]
+    return [
+        (a * n + b) * n + c
+        for a, b, c in zip(codes, codes[1:], codes[2:], strict=False)
+    ]
 
 
 def main() -> None:
