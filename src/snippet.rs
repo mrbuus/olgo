@@ -35,7 +35,9 @@ pub fn make(text: &str, terms: &HashSet<String>, analyzer: Analyzer) -> Vec<Span
         .map_or(0, |i| hits[i].0);
     let mut start = text[..best].char_indices().rev().nth(39).map_or(0, |c| c.0);
     if start > 0 {
-        start += text[start..best].find(char::is_whitespace).map_or(0, |n| n + 1);
+        // Begin after a whole white space character: a no-break space is two bytes long.
+        let space = text[start..best].char_indices().find(|c| c.1.is_whitespace());
+        start += space.map_or(0, |(n, c)| n + c.len_utf8());
     }
     let end = reach(start);
     let mut out: Vec<Span> = Vec::new();
@@ -99,6 +101,15 @@ mod tests {
         assert!(got[0].text.starts_with('…') && got.last().unwrap().text.ends_with('…'));
         let size: usize = got.iter().map(|s| s.text.chars().count()).sum();
         assert!(size <= WIDTH + 4);
+    }
+
+    #[test]
+    fn may_start_at_a_wide_space() {
+        for space in ['\u{a0}', '\u{3000}'] {
+            let text = format!("{}{space}дунд үг target", "а".repeat(60));
+            let got = make(&text, &terms(&["target"]), Analyzer::default());
+            assert_eq!(got[1].text, "дунд үг ");
+        }
     }
 
     #[test]

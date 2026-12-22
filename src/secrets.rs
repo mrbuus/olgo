@@ -111,7 +111,12 @@ pub fn find_secret(text: &str) -> Option<&'static str> {
         for (at, _) in text.match_indices(prefix) {
             let fresh = at == 0 || !text.as_bytes()[at - 1].is_ascii_alphanumeric();
             let body = &text.as_bytes()[at + prefix.len()..];
-            if fresh && body.iter().take_while(|b| token(**b)).count() >= *least {
+            let size = body.iter().take_while(|b| token(**b)).count();
+            // AWS key ids are short, so be strict, or "ASIA_INTERNATIONAL_..." would match.
+            let plausible = !matches!(*prefix, "AKIA" | "ASIA")
+                || size == *least
+                    && body[..size].iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+            if fresh && size >= *least && plausible {
                 return Some("access token");
             }
         }
@@ -166,6 +171,7 @@ mod tests {
         assert_eq!(find_secret(&format!("t=\"ghp_{}\"", "a".repeat(36))), Some("access token"));
         assert_eq!(find_secret("-----BEGIN CERTIFICATE-----"), None);
         assert_eq!(find_secret("AKIA is the prefix; ghp_ too. MAKIAAAAAAAAAAAAAAAAAAAAAAA"), None);
+        assert_eq!(find_secret("1st_ASIA_INTERNATIONAL_FILM_FESTIVAL"), None);
         assert_eq!(find_secret("Нууц үг гэж юу вэ"), None);
     }
 }
