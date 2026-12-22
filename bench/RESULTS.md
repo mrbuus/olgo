@@ -31,32 +31,32 @@ insert: 2 s, 4284 vectors/s
 
 ## Synthetic, Olgo: `bench_hnsw synthetic`
 
-insert: 95 s, 1054 vectors/s
+insert: 74 s, 1360 vectors/s
 int8 against f32, both exact: recall@10 0.9870
 
 Synthetic, freshly built: 100000 vectors, 500 queries
 
 | Search | Recall@10 | Mean time | p99 time |
 |---|---:|---:|---:|
-| exact scan | 1 | 16403 us | |
-| ef = 16 | 0.9884 | 135 us | 267 us |
-| ef = 32 | 0.9978 | 210 us | 339 us |
-| ef = 64 | 1.0000 | 421 us | 629 us |
-| ef = 128 | 1.0000 | 757 us | 1302 us |
-| ef = 256 | 1.0000 | 1538 us | 2056 us |
+| exact scan | 1 | 11428 us | |
+| ef = 16 | 0.9884 | 77 us | 225 us |
+| ef = 32 | 0.9978 | 134 us | 254 us |
+| ef = 64 | 1.0000 | 209 us | 302 us |
+| ef = 128 | 1.0000 | 436 us | 1993 us |
+| ef = 256 | 1.0000 | 886 us | 1492 us |
 
-replaced 30% in five rounds: 53 s
+replaced 30% in five rounds: 42 s
 
 Synthetic, after the replacements: 100000 vectors, 500 queries
 
 | Search | Recall@10 | Mean time | p99 time |
 |---|---:|---:|---:|
-| exact scan | 1 | 10440 us | |
-| ef = 16 | 0.9904 | 122 us | 223 us |
-| ef = 32 | 0.9976 | 186 us | 303 us |
-| ef = 64 | 1.0000 | 289 us | 413 us |
-| ef = 128 | 1.0000 | 601 us | 1431 us |
-| ef = 256 | 1.0000 | 1041 us | 1429 us |
+| exact scan | 1 | 7022 us | |
+| ef = 16 | 0.9904 | 121 us | 234 us |
+| ef = 32 | 0.9976 | 197 us | 307 us |
+| ef = 64 | 1.0000 | 360 us | 537 us |
+| ef = 128 | 1.0000 | 709 us | 907 us |
+| ef = 256 | 1.0000 | 1413 us | 1782 us |
 
 deleted half: 4 s
 
@@ -64,14 +64,25 @@ Synthetic, after deleting half: 50000 vectors, 500 queries
 
 | Search | Recall@10 | Mean time | p99 time |
 |---|---:|---:|---:|
-| exact scan | 1 | 4235 us | |
-| ef = 16 | 0.8740 | 95 us | 182 us |
-| ef = 32 | 0.9342 | 155 us | 266 us |
-| ef = 64 | 0.9736 | 264 us | 420 us |
-| ef = 128 | 0.9926 | 525 us | 1009 us |
-| ef = 256 | 0.9986 | 872 us | 1486 us |
+| exact scan | 1 | 4229 us | |
+| ef = 16 | 0.8740 | 116 us | 211 us |
+| ef = 32 | 0.9342 | 190 us | 318 us |
+| ef = 64 | 0.9736 | 320 us | 482 us |
+| ef = 128 | 0.9926 | 581 us | 802 us |
+| ef = 256 | 0.9986 | 969 us | 1398 us |
 
-index file part: 478 bytes per vector, read in 85 ms
+Synthetic, the remaining half built from nothing: 50000 vectors, 500 queries
+
+| Search | Recall@10 | Mean time | p99 time |
+|---|---:|---:|---:|
+| exact scan | 1 | 3554 us | |
+| ef = 16 | 0.8606 | 99 us | 233 us |
+| ef = 32 | 0.9248 | 153 us | 280 us |
+| ef = 64 | 0.9688 | 245 us | 391 us |
+| ef = 128 | 0.9904 | 459 us | 666 us |
+| ef = 256 | 0.9988 | 848 us | 1074 us |
+
+index file part: 478 bytes per vector, read in 55 ms
 
 ## Synthetic, hnswlib: `tools/bench_hnswlib.py synthetic`
 

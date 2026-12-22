@@ -117,7 +117,7 @@ be careful with them, in [eval/README.md](eval/README.md).
 - Hybrid is the best single choice: +0.064 over BM25 (95% interval +0.035 to +0.095) and +0.065 over vector search (95% interval +0.011 to +0.119) in nDCG@10.
 - It is not the best everywhere. For English queries in other words, and for English queries about
   Mongolian articles, vector search alone does better.
-- Stemming made little difference: up in some groups, down in others, always by less than 0.02.
+- Stemming made little difference on queries in the script of the files: at most about 0.02, up or down.
 - Vector search is weak on Mongolian queries in other words.
 
 ### Vector index
@@ -127,22 +127,23 @@ Olgo uses ef = 256.
 
 | | Olgo, 8,336 real passages | hnswlib, same | Olgo, 100,000 synthetic | hnswlib, same |
 |---|---:|---:|---:|---:|
-| exact scan | 404 us | | 16403 us | |
-| ef = 16 | 0.8413, 23 us | 0.7865, 85 us | 0.9884, 135 us | 0.9852, 104 us |
-| ef = 64 | 0.9750, 64 us | 0.9577, 305 us | 1.0000, 421 us | 1.0000, 275 us |
-| ef = 256 | 0.9990, 225 us | 0.9971, 331 us | 1.0000, 1538 us | 1.0000, 1013 us |
+| exact scan | 404 us | | 11428 us | |
+| ef = 16 | 0.8413, 23 us | 0.7865, 85 us | 0.9884, 77 us | 0.9852, 104 us |
+| ef = 64 | 0.9750, 64 us | 0.9577, 305 us | 1.0000, 209 us | 1.0000, 275 us |
+| ef = 256 | 0.9990, 225 us | 0.9971, 331 us | 1.0000, 886 us | 1.0000, 1013 us |
 
 The synthetic vectors are clustered and easier than real text, so trust the real ones for recall. An exact
 scan of real-sized personal collections is already fast: at 8,336 passages the graph saves well under a
-millisecond per query. It matters from about 100,000.
+millisecond per query. At 100,000 it is several milliseconds.
 
 Times are only roughly comparable: hnswlib uses float32 vectors and is timed through its Python binding.
-It built the synthetic index faster (73 s against 95 s).
+It built the synthetic index faster (73 s against 74 s).
 
 After replacing 30% of the synthetic vectors in five rounds, recall at ef = 16 was 0.9904, as good as new.
-After deleting half of them at once it fell to 0.8740, and to 0.9986 at the ef = 256 that Olgo uses:
-the repair keeps the graph usable but not as good as a rebuild. Rounding vectors to int8 changed 1.3% of
-the true top ten. All numbers are in [bench/RESULTS.md](bench/RESULTS.md).
+After deleting half of them at once, recall at ef = 16 was 0.8740, against 0.8606 for a new graph of the
+same half, so the repair cost nothing measurable. (Both are low because whole clusters were removed, which
+makes the queries harder. At ef = 256 both are above 0.998.) Rounding vectors to int8 changed 1.3% of the true
+top ten. All numbers are in [bench/RESULTS.md](bench/RESULTS.md).
 
 To reproduce: `cargo run --release --example evaluate`, then the example `bench_hnsw` with `eval` or
 `synthetic`, then `tools/bench_hnswlib.py`.
