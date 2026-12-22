@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::Deserialize;
 
-use crate::kernel::{Packed, gelu, matmul, softmax_rows};
+use crate::kernel::{Packed, gelu, layer_norm, matmul, softmax_rows};
 use crate::tokenizer::Tokenizer;
 
 pub const DIM: usize = 384;
@@ -61,14 +61,7 @@ struct Norm {
 
 impl Norm {
     fn apply(&self, x: &mut [f32]) {
-        for row in x.chunks_exact_mut(DIM) {
-            let mean = row.iter().sum::<f32>() / DIM as f32;
-            let var = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / DIM as f32;
-            let inverse = 1.0 / (var + 1e-12).sqrt();
-            for ((v, w), b) in row.iter_mut().zip(&self.w).zip(&self.b) {
-                *v = (*v - mean) * inverse * w + b;
-            }
-        }
+        layer_norm(x, &self.w, &self.b);
     }
 }
 

@@ -1,0 +1,3 @@
+*.bin binary
+eval/corpus.jsonl linguist-documentation
+data/*.txt linguist-documentation

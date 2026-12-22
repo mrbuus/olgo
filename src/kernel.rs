@@ -5,7 +5,6 @@
 //! so one binary runs on old processors and is still fast on recent ones.
 
 const PANEL: usize = 16;
-const ROWS: usize = 6;
 
 /// A `k x m` matrix stored as column panels, ready to be the right side of a product.
 pub struct Packed {
@@ -68,6 +67,9 @@ dispatch!(
     /// Softmax of each row of length `n`, in place, after multiplying by `scale`.
     softmax_rows, softmax_impl, (x: &mut [f32], n: usize, scale: f32));
 dispatch!(
+    /// Normalise each row to mean 0 and variance 1, then scale by `w` and shift by `b`.
+    layer_norm, layer_norm_impl, (x: &mut [f32], w: &[f32], b: &[f32]));
+dispatch!(
     /// The exact (erf) form of GELU, in place.
     gelu, gelu_impl, (x: &mut [f32]));
 
@@ -76,8 +78,27 @@ fn madd<const FMA: bool>(a: f32, b: f32, c: f32) -> f32 {
     if FMA { a.mul_add(b, c) } else { a * b + c }
 }
 
+type Block<const R: usize> = [[f32; PANEL]; R];
+
 #[inline(always)]
 fn matmul_impl<const FMA: bool>(a: &[f32], w: &Packed, out: &mut [f32]) {
+    #[cfg(target_arch = "x86_64")]
+    if FMA && is_x86_feature_detected!("avx512f") {
+        // SAFETY: AVX-512F was just detected.
+        let wide = |a: &[f32], panel: &[f32], acc: &mut Block<12>| unsafe { block_avx512(a, panel, acc) };
+        return by_blocks::<FMA, 12>(a, w, out, wide);
+    }
+    by_blocks::<FMA, 6>(a, w, out, |a, panel, acc| block::<FMA, 6>(a, panel, acc));
+}
+
+/// Walk over the output in blocks of R rows by one panel. `full` computes one block.
+#[inline(always)]
+fn by_blocks<const FMA: bool, const R: usize>(
+    a: &[f32],
+    w: &Packed,
+    out: &mut [f32],
+    full: impl Fn(&[f32], &[f32], &mut Block<R>),
+) {
     let (k, m) = (w.k, w.m);
     if k == 0 || m == 0 {
         out.fill(0.0);
@@ -88,30 +109,27 @@ fn matmul_impl<const FMA: bool>(a: &[f32], w: &Packed, out: &mut [f32]) {
     assert_eq!(out.len(), n * m);
     for (p, panel) in w.data.chunks_exact(k * PANEL).enumerate() {
         let (first, width) = (p * PANEL, PANEL.min(m - p * PANEL));
-        let mut i = 0;
-        while i < n {
-            let rows = ROWS.min(n - i);
-            let mut acc = [[0f32; PANEL]; ROWS];
-            if rows == ROWS {
-                block::<FMA, ROWS>(&a[i * k..(i + ROWS) * k], k, panel, &mut acc);
-            } else {
-                for r in 0..rows {
-                    let mut one = [[0f32; PANEL]; 1];
-                    block::<FMA, 1>(&a[(i + r) * k..(i + r + 1) * k], k, panel, &mut one);
-                    acc[r] = one[0];
-                }
-            }
-            for (r, row) in acc.iter().enumerate().take(rows) {
-                let at = (i + r) * m + first;
-                out[at..at + width].copy_from_slice(&row[..width]);
-            }
-            i += rows;
+        let mut store = |row: usize, values: &[f32; PANEL]| {
+            let at = row * m + first;
+            out[at..at + width].copy_from_slice(&values[..width]);
+        };
+        let whole = n - n % R;
+        for i in (0..whole).step_by(R) {
+            let mut acc = [[0f32; PANEL]; R];
+            full(&a[i * k..(i + R) * k], panel, &mut acc);
+            acc.iter().enumerate().for_each(|(r, row)| store(i + r, row));
+        }
+        for i in whole..n {
+            let mut acc = [[0f32; PANEL]; 1];
+            block::<FMA, 1>(&a[i * k..(i + 1) * k], panel, &mut acc);
+            store(i, &acc[0]);
         }
     }
 }
 
 #[inline(always)]
-fn block<const FMA: bool, const R: usize>(a: &[f32], k: usize, panel: &[f32], acc: &mut [[f32; PANEL]; R]) {
+fn block<const FMA: bool, const R: usize>(a: &[f32], panel: &[f32], acc: &mut Block<R>) {
+    let k = a.len() / R;
     let rows: [&[f32]; R] = std::array::from_fn(|r| &a[r * k..(r + 1) * k]);
     let mut sum = *acc;
     for (l, line) in panel.as_chunks::<PANEL>().0.iter().enumerate().take(k) {
@@ -123,6 +141,31 @@ fn block<const FMA: bool, const R: usize>(a: &[f32], k: usize, panel: &[f32], ac
         }
     }
     *acc = sum;
+}
+
+/// The same block with 512-bit registers, which LLVM does not choose by itself.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+fn block_avx512(a: &[f32], panel: &[f32], acc: &mut Block<12>) {
+    use std::arch::x86_64::{
+        _mm512_fmadd_ps, _mm512_loadu_ps, _mm512_set1_ps, _mm512_setzero_ps, _mm512_storeu_ps,
+    };
+    let k = a.len() / 12;
+    assert!(a.len() == 12 * k && panel.len() == k * PANEL);
+    let mut sum = [_mm512_setzero_ps(); 12];
+    for l in 0..k {
+        // SAFETY: l < k, r < 12 and the lengths asserted above keep both reads in bounds.
+        unsafe {
+            let line = _mm512_loadu_ps(panel.as_ptr().add(l * PANEL));
+            for (r, s) in sum.iter_mut().enumerate() {
+                *s = _mm512_fmadd_ps(_mm512_set1_ps(*a.get_unchecked(r * k + l)), line, *s);
+            }
+        }
+    }
+    for (row, s) in acc.iter_mut().zip(sum) {
+        // SAFETY: a row holds exactly sixteen floats.
+        unsafe { _mm512_storeu_ps(row.as_mut_ptr(), s) };
+    }
 }
 
 #[inline(always)]
@@ -155,9 +198,35 @@ fn softmax_impl<const FMA: bool>(x: &mut [f32], n: usize, scale: f32) {
         for v in row.iter_mut() {
             *v = exp::<FMA>((*v - max) * scale);
         }
-        let inverse = 1.0 / row.iter().sum::<f32>();
+        let inverse = 1.0 / sum_by(row, |v| v);
         for v in row.iter_mut() {
             *v *= inverse;
+        }
+    }
+}
+
+/// Sum of f(x) in sixteen lanes. A plain float sum has a fixed order and cannot vectorise.
+#[inline(always)]
+fn sum_by(x: &[f32], f: impl Fn(f32) -> f32) -> f32 {
+    let mut lanes = [0f32; 16];
+    let (blocks, rest) = x.as_chunks::<16>();
+    for block in blocks {
+        for (lane, &v) in lanes.iter_mut().zip(block) {
+            *lane += f(v);
+        }
+    }
+    lanes.iter().sum::<f32>() + rest.iter().map(|&v| f(v)).sum::<f32>()
+}
+
+#[inline(always)]
+fn layer_norm_impl<const FMA: bool>(x: &mut [f32], w: &[f32], b: &[f32]) {
+    let n = w.len();
+    for row in x.chunks_exact_mut(n) {
+        let mean = sum_by(row, |v| v) / n as f32;
+        let variance = sum_by(row, |v| (v - mean) * (v - mean)) / n as f32;
+        let inverse = 1.0 / (variance + 1e-12).sqrt();
+        for ((v, &w), &b) in row.iter_mut().zip(w).zip(b) {
+            *v = madd::<FMA>((*v - mean) * inverse, w, b);
         }
     }
 }
@@ -183,7 +252,7 @@ mod tests {
 
     #[test]
     fn matmul_matches_the_definition() {
-        for (n, k, m) in [(1, 1, 1), (7, 5, 17), (13, 32, 33), (6, 3, 16)] {
+        for (n, k, m) in [(1, 1, 1), (7, 5, 17), (13, 32, 33), (6, 3, 16), (29, 40, 50)] {
             let a: Vec<f32> = (0..n * k).map(|i| (i as f32 * 0.37).sin()).collect();
             let b: Vec<f32> = (0..k * m).map(|i| (i as f32 * 0.73).cos()).collect();
             let mut out = vec![9.0; n * m];
