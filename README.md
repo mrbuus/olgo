@@ -137,7 +137,8 @@ scan of real-sized personal collections is already fast: at 8,336 passages the g
 millisecond per query. At 100,000 it is several milliseconds.
 
 Times are only roughly comparable: hnswlib uses float32 vectors and is timed through its Python binding.
-It built the synthetic index faster (73 s against 74 s).
+Both built the synthetic index in about the same time (73 s and 74 s). Load from other work changed Olgo's own times
+by up to two times between runs, so do not read a winner into this table.
 
 After replacing 30% of the synthetic vectors in five rounds, recall at ef = 16 was 0.9904, as good as new.
 After deleting half of them at once, recall at ef = 16 was 0.8740, against 0.8606 for a new graph of the
