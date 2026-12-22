@@ -25,6 +25,7 @@ struct Article {
 
 #[derive(Deserialize)]
 struct Query {
+    id: String,
     kind: String,
     query: String,
     latin: Option<String>,
@@ -116,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
 
     let mut out = String::from("Made by `cargo run --release --example evaluate`.\n");
-    let mut scores: HashMap<&str, Vec<f64>> = HashMap::new();
+    let mut scores: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
     for (set, pick) in &sets {
         let chosen: Vec<(&Query, String)> = queries.iter().filter_map(|q| Some((q, pick(q)?))).collect();
         writeln!(out, "\n### {set} ({} queries)\n", chosen.len())?;
@@ -125,17 +126,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut sums = [0.0; 3];
             for (q, text) in &chosen {
                 let m = measure(&run(text), &q.relevant);
-                scores.entry(name).or_default().push(m[0]);
+                scores.entry((name, &q.id)).or_default().push(m[0]);
                 sums.iter_mut().zip(m).for_each(|(s, v)| *s += v);
             }
             let [a, b, c] = sums.map(|s| s / chosen.len() as f64);
             writeln!(out, "| {name} | {a:.3} | {b:.3} | {c:.3} |")?;
         }
     }
-    writeln!(out, "\n### Hybrid against each part, all query sets together\n")?;
+    writeln!(out, "\n### Hybrid against each part, all {} queries\n", queries.len())?;
     writeln!(out, "| Comparison | Mean nDCG@10 difference | 95% interval |\n|---|---:|---:|")?;
     for (other, label) in [("BM25", "Hybrid minus BM25"), ("Vector", "Hybrid minus vector")] {
-        let difference: Vec<f64> = scores["Hybrid"].iter().zip(&scores[other]).map(|(a, b)| a - b).collect();
+        // The Cyrillic and Latin forms of a query are not independent, so average them first.
+        let score = |system, q: &Query| {
+            let s = &scores[&(system, q.id.as_str())];
+            s.iter().sum::<f64>() / s.len() as f64
+        };
+        let difference: Vec<f64> = queries.iter().map(|q| score("Hybrid", q) - score(other, q)).collect();
         let (mean, low, high) = bootstrap(&difference);
         writeln!(out, "| {label} | {mean:+.3} | {low:+.3} to {high:+.3} |")?;
     }
