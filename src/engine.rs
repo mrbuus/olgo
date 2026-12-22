@@ -129,6 +129,19 @@ fn searchable(chunk: &Chunk) -> String {
     if chunk.first { format!("{name}\n{}", chunk.piece.text) } else { chunk.piece.text.clone() }
 }
 
+/// The parts of a query in quotation marks.
+fn phrases(query: &str) -> Vec<String> {
+    let parts: Vec<&str> = query.split(['"', '“', '”', '«', '»']).collect();
+    // A quote that is never closed is not a phrase, so the last part never counts.
+    let inside = parts[..parts.len() - 1].iter().skip(1).step_by(2);
+    inside.map(|p| fold(p)).filter(|p| !p.is_empty()).collect()
+}
+
+/// Lower case, with every run of white space as one space.
+fn fold(text: &str) -> String {
+    text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Index {
     pub fn new(analyzer: Analyzer) -> Self {
         Index {
@@ -229,13 +242,27 @@ impl Index {
             return Answer::default();
         }
 
-        let keyword = if mode == Mode::Vector { Vec::new() } else { self.words.search(&groups, DEPTH) };
+        // With a quoted phrase only passages that contain it count, however low they rank.
+        let phrases = phrases(query);
+        let depth = if phrases.is_empty() { DEPTH } else { usize::MAX };
+        let pick = |mut found: Vec<(u32, f32)>| {
+            if !phrases.is_empty() {
+                found.retain(|f| {
+                    let text =
+                        self.chunks[f.0 as usize].as_ref().map_or(String::new(), |c| fold(&c.piece.text));
+                    phrases.iter().all(|p| text.contains(p))
+                });
+                found.truncate(DEPTH);
+            }
+            found
+        };
+        let keyword = if mode == Mode::Vector { Vec::new() } else { pick(self.words.search(&groups, depth)) };
         let vector = if mode == Mode::Keyword {
             Vec::new()
         } else {
             let q = quantize(&model::shared().query(&reading.text));
-            if self.vectors.len() < EXACT_BELOW {
-                self.vectors.search_exact(&q, DEPTH)
+            if self.vectors.len() < EXACT_BELOW || !phrases.is_empty() {
+                pick(self.vectors.search_exact(&q, depth))
             } else {
                 self.vectors.search(&q, DEPTH, EF_SEARCH)
             }
@@ -405,5 +432,94 @@ impl Change {
             _ => return Err(corrupt("unknown change")),
         };
         if r.0.is_empty() { Ok(change) } else { Err(corrupt("extra data in a change")) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn index(texts: &[(&str, &str)]) -> Index {
+        let mut index = Index::default();
+        let bodies: Vec<String> = texts.iter().map(|t| t.1.to_string()).collect();
+        for ((path, text), v) in texts.iter().zip(model::shared().passages(&bodies, 2)) {
+            let passage = Passage { piece: Piece { line: 1, text: text.to_string() }, vector: quantize(&v) };
+            index.apply(Change::Put { path: path.to_string(), info: info(), passages: vec![passage] });
+        }
+        index
+    }
+
+    fn info() -> FileInfo {
+        FileInfo { stamp: Stamp { modified_ns: 1, size: 2 }, seen_ns: 3, hash: 4, note: String::new() }
+    }
+
+    fn paths(index: &Index, query: &str, mode: Mode) -> Vec<String> {
+        index.search(query, mode, 10).hits.into_iter().map(|h| h.path).collect()
+    }
+
+    fn sample() -> Index {
+        index(&[
+            ("/d/cat.txt", "A cat is a small animal that people keep at home."),
+            ("/d/tax.txt", "The deadline for the income tax return is the end of April."),
+            ("/d/өвөл.txt", "Өвөл бол жилийн хамгийн хүйтэн улирал юм."),
+            ("/d/номын сан.txt", "Оюутнууд номын санд суудаг."),
+        ])
+    }
+
+    #[test]
+    fn latin_query_finds_cyrillic_text() {
+        let index = sample();
+        for mode in [Mode::Keyword, Mode::Vector, Mode::Hybrid] {
+            assert_eq!(paths(&index, "huiten uliral", mode)[0], "/d/өвөл.txt", "{mode:?}");
+        }
+        assert_eq!(index.search("huiten uliral", Mode::Hybrid, 1).read_as.unwrap(), "хүйтэн улирал");
+        assert!(index.search("income tax", Mode::Hybrid, 1).read_as.is_none());
+    }
+
+    #[test]
+    fn meaning_is_found_without_shared_words() {
+        let index = sample();
+        assert_eq!(paths(&index, "domestic pets", Mode::Vector)[0], "/d/cat.txt");
+        assert!(paths(&index, "domestic pets", Mode::Keyword).is_empty());
+        assert_eq!(paths(&index, "cold season", Mode::Vector)[0], "/d/өвөл.txt", "across languages");
+    }
+
+    #[test]
+    fn file_names_count_as_words() {
+        assert_eq!(paths(&sample(), "tax.txt", Mode::Keyword)[0], "/d/tax.txt");
+    }
+
+    #[test]
+    fn quoted_phrases_must_occur() {
+        let index = sample();
+        assert_eq!(paths(&index, "\"income  TAX\" home", Mode::Hybrid), ["/d/tax.txt"]);
+        assert!(paths(&index, "\"tax income\"", Mode::Hybrid).is_empty());
+        assert_eq!(paths(&index, "«номын санд»", Mode::Vector), ["/d/номын сан.txt"]);
+        assert_eq!(phrases("a \"b"), [""; 0]);
+    }
+
+    #[test]
+    fn empty_queries_and_indexes() {
+        assert!(sample().search("", Mode::Hybrid, 5).hits.is_empty());
+        assert!(sample().search("?!", Mode::Hybrid, 5).hits.is_empty());
+        assert!(Index::default().search("cat", Mode::Hybrid, 5).hits.is_empty());
+    }
+
+    #[test]
+    fn replace_and_delete() {
+        let mut index = sample();
+        index.apply(Change::Delete { path: "/d/cat.txt".into() });
+        index.apply(Change::Delete { path: "/not/there".into() });
+        index.apply(Change::Put { path: "/d/tax.txt".into(), info: info(), passages: Vec::new() });
+        index.consolidate();
+        assert_eq!(index.passages(), 2);
+        assert!(
+            !paths(&index, "cat tax", Mode::Hybrid).iter().any(|p| p.contains("cat") || p.contains("tax"))
+        );
+        let mut w = Writer::default();
+        index.write(&mut w);
+        let back = Index::read(&mut Reader(&w.0)).unwrap();
+        assert_eq!(paths(&back, "өвөл", Mode::Hybrid), paths(&index, "өвөл", Mode::Hybrid));
+        assert!(!String::from_utf8_lossy(&w.0).contains("small animal"), "deleted text is gone");
     }
 }
