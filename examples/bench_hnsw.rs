@@ -152,6 +152,14 @@ fn synthetic_run(count: usize) -> Result<(), Error> {
     println!("\ndeleted half: {:.0} s", start.elapsed().as_secs_f64());
     table("Synthetic, after deleting half", &index, &small);
 
+    // The same half in a new graph. Even ids are whole clusters, so many queries now have no
+    // close neighbour; only this comparison shows what the repair itself costs.
+    let mut fresh = Hnsw::new(DIM, Params::default());
+    for id in (0..count as u32).filter(|i| i % 2 == 1) {
+        fresh.insert(id, index.vector(id));
+    }
+    table("Synthetic, the remaining half built from nothing", &fresh, &small);
+
     let mut w = Writer::default();
     index.write(&mut w);
     let start = Instant::now();
