@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options =
         Options { program: "olgo".into(), threads, limits: extract::Limits::default(), rebuild: false };
     let start = Instant::now();
-    let report = update(&work.join("index"), &[root.clone()], &options, &mut |_, _| {})?;
+    let report = update(&work.join("index"), std::slice::from_ref(&root), &options, &mut |_, _| {})?;
     eprintln!("indexed {} passages in {:.0} s", report.passages, start.elapsed().as_secs_f64());
     let index = store::load(&work.join("index"))?.index;
 
