@@ -147,40 +147,43 @@ fn removing_a_folder_erases_it_but_a_missing_disk_does_not() {
     assert!(!home.run(&["remove", "/nowhere"]).status.success());
 }
 
-/// Kill the indexer at many moments. Each time the index must load, and in the end nothing
-/// may be missing.
+/// Kill the indexer again and again while it writes. Each time the index must load with
+/// what was finished, later runs must continue from there, and nothing may be missing.
 #[test]
 fn killing_the_indexer_loses_nothing() {
     let home = Home::new();
-    let mut expected = Vec::new();
-    for i in 0..150 {
+    for i in 0..400 {
         let path = home.write(&format!("{i:03}.txt"), format!("file number {i} unique{i}"));
         age(&path, 100);
-        expected.push(format!("{i:03}.txt"));
     }
     let folder = home.files.to_str().unwrap().to_string();
-    let mut partial = 0;
-    for round in 0..12 {
+    let indexed = || {
+        let status = home.ok(&["status"]);
+        status.lines().find_map(|l| l.split_once(" files, ")?.0.parse::<usize>().ok()).unwrap()
+    };
+    let mut progress = vec![0];
+    for round in 0..4 {
         let mut child = home
-            .command(&["add", &folder, "--threads", "2"])
+            .command(&["add", &folder, "--threads", "1"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_millis(60 + 70 * round));
+        // Wait for this run to log some work, then kill it at a varying point after that.
+        let size = || fs::metadata(home.data.join("log.olgo")).map_or(0, |m| m.len());
+        while size() < 3000 * (round + 1) && child.try_wait().unwrap().is_none() {
+            std::thread::sleep(Duration::from_micros(200));
+        }
         child.kill().unwrap(); // SIGKILL
         child.wait().unwrap();
-        if home.data.exists() {
-            let status = home.ok(&["status"]);
-            let files: usize = status.lines().find_map(|l| l.split_once(" files, ")?.0.parse().ok()).unwrap();
-            partial += usize::from(files > 0 && files < 150);
-        }
+        progress.push(indexed());
     }
-    println!("{partial} kills left a partial index");
+    println!("indexed after each kill: {progress:?}");
+    assert!(progress.is_sorted() && progress[1] > 0 && progress[1] < 400, "{progress:?}");
     home.add();
-    assert!(home.ok(&["status"]).contains("150 files, 150 passages"));
-    for i in [0, 77, 149] {
-        assert_eq!(home.hits(&format!("unique{i}"), "keyword"), [expected[i].as_str()]);
+    assert!(home.ok(&["status"]).contains("400 files, 400 passages"));
+    for i in [0, 177, 399] {
+        assert_eq!(home.hits(&format!("unique{i}"), "keyword"), [format!("{i:03}.txt")]);
     }
 }
 
