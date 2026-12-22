@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olgo</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>Olgo</h1>
+  <button id="language" type="button" lang="mn">Монгол</button>
+</header>
+<main>
+  <form id="form" role="search">
+    <label for="q" id="label"></label>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" maxlength="500" autofocus>
+    <fieldset id="modes">
+      <legend id="legend"></legend>
+      <label><input type="radio" name="mode" value="hybrid" checked> <span id="hybrid"></span></label>
+      <label><input type="radio" name="mode" value="keyword"> <span id="keyword"></span></label>
+      <label><input type="radio" name="mode" value="vector"> <span id="vector"></span></label>
+    </fieldset>
+  </form>
+  <p id="status" role="status"></p>
+  <ol id="results"></ol>
+</main>
+<script src="/app.js" type="module"></script>
+</body>
+</html>
