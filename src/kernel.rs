@@ -28,7 +28,7 @@ impl Packed {
         self.data.resize(k * m.div_ceil(PANEL) * PANEL, 0.0);
         for (p, panel) in self.data.chunks_exact_mut((k * PANEL).max(1)).enumerate() {
             let first = p * PANEL;
-            for (row, out) in panel.chunks_exact_mut(PANEL).enumerate() {
+            for (row, out) in panel.as_chunks_mut::<PANEL>().0.iter_mut().enumerate() {
                 for (j, o) in out.iter_mut().enumerate().take(m - first) {
                     *o = at(row, first + j);
                 }

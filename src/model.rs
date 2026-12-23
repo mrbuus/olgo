@@ -188,7 +188,7 @@ impl Model {
             layer.apply(&mut x, n, s);
         }
         let mut mean = vec![0f32; DIM];
-        for row in x.chunks_exact(DIM) {
+        for row in x.as_chunks::<DIM>().0 {
             for (m, v) in mean.iter_mut().zip(row) {
                 *m += v;
             }
@@ -226,7 +226,7 @@ impl Layer {
         for h in 0..HEADS {
             let at = h * HEAD;
             s.head.clear();
-            for row in s.q.chunks_exact(DIM) {
+            for row in s.q.as_chunks::<DIM>().0 {
                 s.head.extend_from_slice(&row[at..at + HEAD]);
             }
             packed.refill(HEAD, n, |r, c| s.k[c * DIM + at + r]);
@@ -234,7 +234,8 @@ impl Layer {
             softmax_rows(&mut s.scores, n, 1.0 / (HEAD as f32).sqrt());
             packed.refill(n, HEAD, |r, c| s.v[r * DIM + at + c]);
             matmul(&s.scores, packed, &mut s.mixed);
-            for (to, from) in s.joined.chunks_exact_mut(DIM).zip(s.mixed.chunks_exact(HEAD)) {
+            let (joined, mixed) = (s.joined.as_chunks_mut::<DIM>().0, s.mixed.as_chunks::<HEAD>().0);
+            for (to, from) in joined.iter_mut().zip(mixed) {
                 to[at..at + HEAD].copy_from_slice(from);
             }
         }
